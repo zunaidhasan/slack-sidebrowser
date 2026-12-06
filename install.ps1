@@ -26,6 +26,10 @@ function Get-Sha256([string]$file) {
     finally { $stream.Dispose() }
   } finally { $sha.Dispose() }
 }
+function Expand-Zip([string]$archive, [string]$destination) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($archive, $destination)
+}
 
 try {
   if (Get-Process -Name 'slack' -ErrorAction SilentlyContinue) {
@@ -63,13 +67,13 @@ try {
   }
   Say ('package ok: ' + [math]::Round((Get-Item $zip).Length / 1MB, 1) + ' MB')
 
-  Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'x') -Force
+  Expand-Zip $zip (Join-Path $work 'x')
   $src = Join-Path $work 'x'
   # The codeload fallback wraps the repository in a project-sha folder.
   if (-not (Test-Path (Join-Path $src 'apply-store-patch.ps1'))) {
     $inner = Get-ChildItem $src -Filter 'slack-browser-install.zip' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($inner) {
-      Expand-Archive -Path $inner.FullName -DestinationPath (Join-Path $work 'x2') -Force
+      Expand-Zip $inner.FullName (Join-Path $work 'x2')
       $src = Join-Path $work 'x2'
     }
   }

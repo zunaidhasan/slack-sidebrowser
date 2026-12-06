@@ -15,6 +15,10 @@ param(
   [string]$HomeDir
 )
 $ErrorActionPreference = 'Stop'
+function Expand-Zip([string]$Archive, [string]$Destination) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $Destination)
+}
 
 $mod = if ($HomeDir -and (Test-Path "$HomeDir\work\app.new.asar")) { $HomeDir } else { "$env:USERPROFILE\.slack-browser" }
 $out = "$mod\msix-result.txt"
@@ -119,7 +123,7 @@ try {
   }
 
   # SDK tools (makeappx + signtool) from NuGet; cached
-  $toolDir = Get-ChildItem "$base\tools\bin" -Recurse -Filter 'makeappx.exe' -ErrorAction SilentlyContinue | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1
+  $toolDir = Get-ChildItem $base -Recurse -Filter 'makeappx.exe' -ErrorAction SilentlyContinue | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1
   if (-not $toolDir) {
     Log 'fetching SDK build tools from NuGet'
     $nupkg = "$base\tools\sdk.nupkg"
@@ -127,19 +131,21 @@ try {
     if (-not (Test-Path "$base\tools\sdk.zip")) {
       Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.sdk.buildtools/10.0.26100.1742/microsoft.windows.sdk.buildtools.10.0.26100.1742.nupkg' -OutFile "$base\tools\sdk.zip" -UseBasicParsing
     }
-    Expand-Archive "$base\tools\sdk.zip" "$base\tools" -Force
-    $toolDir = Get-ChildItem "$base\tools\bin" -Recurse -Filter 'makeappx.exe' | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1
+    $sdkExtract = Join-Path $base 'tools\sdk-extract'
+    if (Test-Path $sdkExtract) { Remove-Item $sdkExtract -Recurse -Force }
+    Expand-Zip "$base\tools\sdk.zip" $sdkExtract
+    $toolDir = Get-ChildItem $base -Recurse -Filter 'makeappx.exe' | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1
   }
   $makeappx = $toolDir.FullName
-  $signtool = (Get-ChildItem "$base\tools\bin" -Recurse -Filter 'signtool.exe' | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1).FullName
+  $signtool = (Get-ChildItem $base -Recurse -Filter 'signtool.exe' | Where-Object FullName -match ('\\' + $arch + '\\') | Select-Object -First 1).FullName
   Log ('tools: ' + $makeappx)
 
   # extract and patch
   $src = "$base\src"
-  Remove-Item "$src\*" -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path $src) { Remove-Item $src -Recurse -Force }
   $zcopy = "$base\src-msix.zip"
   Copy-Item $msixFile $zcopy -Force
-  Expand-Archive $zcopy $src -Force
+  Expand-Zip $zcopy $src
   $exe = "$src\app\Slack.exe"
   if (-not (Test-Path $exe)) { Log 'EXE missing in msix extraction'; exit 1 }
   $sentS = 'dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX'

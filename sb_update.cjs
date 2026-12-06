@@ -96,10 +96,12 @@ async function fetchZip(dest) {
 
 function extract(zip, dest) {
   return new Promise((resolve, reject) => {
+    const psQuote = (value) => "'" + String(value).replace(/'/g, "''") + "'";
+    const script = 'Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('
+      + psQuote(zip) + ', ' + psQuote(dest) + ')';
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command',
-        "Expand-Archive -LiteralPath '" + zip + "' -DestinationPath '" + dest + "' -Force"],
+      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
       { windowsHide: true, timeout: 120000 },
       (err, _stdout, stderr) => {
         if (err) return reject(new Error(String(stderr || err.message).trim().slice(0, 300)));
@@ -176,14 +178,7 @@ async function checkAndApply(modDir, onStatus) {
       })(src0);
       if (inner) {
         const x2 = path.join(tmp, 'x2');
-        fs.mkdirSync(x2, { recursive: true });
-        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-          "Expand-Archive -LiteralPath '" + inner + "' -DestinationPath '" + x2 + "' -Force"],
-          { windowsHide: true, timeout: 120000 }, () => {});
-        const deadline = Date.now() + 120000;
-        while (!fs.existsSync(path.join(x2, 'apply-store-patch.ps1')) && Date.now() < deadline) {
-          const t0 = Date.now(); while (Date.now() - t0 < 50) {}
-        }
+        await extract(inner, x2);
         if (fs.existsSync(path.join(x2, 'apply-store-patch.ps1'))) src = x2;
       }
     }
