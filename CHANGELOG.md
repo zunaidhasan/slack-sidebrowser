@@ -24,5 +24,7 @@ qualified v1.0 release.
 - Correct the updater repository and verify release package checksums.
 - Make the installer fail clearly when elevation or Slack patch verification
   fails instead of reporting a successful install.
+- Move PIN and secret phrase actions to the toolbar main menu and parent Settings
+  to Slack to avoid orphaned utility windows.
 - Add modular profile/store, lock, tab-registry, update, search, and blocker
   modules with focused Node.js tests.

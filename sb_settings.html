@@ -91,14 +91,6 @@
     <div class="lbl">PRIVACY</div>
     <button class="btn" id="b-block" style="width:100%">Ad blocker: on</button>
   </div>
-  <div class="sec">
-    <div class="lbl">PIN</div>
-    <button class="btn" id="b-pin" style="width:100%">Set / change PIN</button>
-  </div>
-  <div class="sec">
-    <div class="lbl">SECRET PHRASE</div>
-    <button class="btn" id="b-phrase" style="width:100%">Change Phrase</button>
-  </div>
 </div>
 <script>
   function send(ch, v) { if (typeof window.sbSend === 'function') window.sbSend(ch, v); }
@@ -123,14 +115,6 @@
     send('sb-update-check');
   });
   document.getElementById('b-dev').addEventListener('click', () => { send('sb-devtools'); });
-  document.getElementById('b-pin').addEventListener('click', () => {
-    setStatus('opening PIN setup...', 'busy');
-    send('sb-change-pin');
-  });
-  document.getElementById('b-phrase').addEventListener('click', () => {
-    setStatus('opening phrase editor...', 'busy');
-    send('sb-change-phrase');
-  });
   document.getElementById('b-close').addEventListener('click', () => window.close());
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') window.close(); });
   document.getElementById('b-bm').addEventListener('click', () => { send('sb-open-bookmarks'); });

@@ -254,6 +254,16 @@ test('secret phrase editor saves through the preload bridge', async () => {
   assert.equal(closed, true);
 });
 
+test('PIN and secret phrase actions live in the toolbar menu, not Settings', () => {
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'sb_toolbar.html'), 'utf8');
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'sb_settings.html'), 'utf8');
+  assert.match(toolbar, /id="m-pin"[^>]*>[\s\S]*?Set \/ change PIN/);
+  assert.match(toolbar, /id="m-phrase"[^>]*>[\s\S]*?Change secret phrase/);
+  assert.match(toolbar, /getElementById\('m-pin'\)[\s\S]*?send\('sb-change-pin'\)/);
+  assert.match(toolbar, /getElementById\('m-phrase'\)[\s\S]*?send\('sb-change-phrase'\)/);
+  assert.doesNotMatch(settings, /id="b-pin"|id="b-phrase"/);
+});
+
 test('fuzzy search ranks exact and prefix matches before subsequences', () => {
   const items = [
     { title: 'Research notes', url: 'https://example.com' },

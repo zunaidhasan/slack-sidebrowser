@@ -114,6 +114,8 @@ function openSettingsWindow() {
       x: Math.max(0, wb.x + wb.width - 310),
       y: Math.max(0, wb.y + 60),
       frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true,
+      parent: (S.parent && !S.parent.isDestroyed()) ? S.parent : undefined,
+      backgroundColor: '#141a21',
       webPreferences: { nodeIntegration: true, contextIsolation: false, sandbox: false,
         preload: path.join(MOD_DIR, 'sb_toolbar_preload.cjs') },
     });

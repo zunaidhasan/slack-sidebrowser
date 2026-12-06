@@ -93,12 +93,14 @@
   <button id="kbtn" title="Command palette (Ctrl+K)">K</button>
   <button id="versionWarning" title="Re-patch Slack after its update"></button>
   <span id="status"></span>
-  <button id="dots" title="Settings: update, bookmarks, transparency, auto-lock">&#8943;</button>
+  <button id="dots" title="Main menu: update, PIN, secret phrase, and settings">&#8943;</button>
 </div>
 <button id="close" title="Browser full exit" onclick="sbSend('sb-hide')">&#10005;</button>
 <button id="min" title="Minimize (locks the browser)" onclick="sbSend('sb-min')">&#8722;</button>
 <div id="menu">
   <div class="mitem" id="m-upd"><span class="ic">&#10227;</span>Check for updates</div>
+  <div class="mitem" id="m-pin"><span class="ic">#</span>Set / change PIN</div>
+  <div class="mitem" id="m-phrase"><span class="ic">&#9733;</span>Change secret phrase</div>
   <div class="mitem" id="m-bm"><span class="ic">&#9733;</span>Bookmarks</div>
   <div class="mitem" id="m-hist"><span class="ic">H</span>History</div>
   <div class="mitem" id="m-dl"><span class="ic">D</span>Downloads</div>
@@ -214,6 +216,18 @@
     menu.classList.remove('open');
     send('sb-menu', false);
     send('sb-update-check');
+  });
+  document.getElementById('m-pin').addEventListener('click', () => {
+    menu.classList.remove('open');
+    send('sb-menu', false);
+    setStatus('opening PIN setup...', 'busy');
+    send('sb-change-pin');
+  });
+  document.getElementById('m-phrase').addEventListener('click', () => {
+    menu.classList.remove('open');
+    send('sb-menu', false);
+    setStatus('opening phrase editor...', 'busy');
+    send('sb-change-phrase');
   });
   document.getElementById('m-dev').addEventListener('click', () => { menu.classList.remove('open'); send('sb-menu', false); send('sb-devtools'); });
   document.getElementById('m-pip').addEventListener('click', () => { menu.classList.remove('open'); send('sb-menu', false); send('sb-picture-in-picture'); });

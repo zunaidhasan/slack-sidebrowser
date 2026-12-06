@@ -22,6 +22,7 @@ Constantly alt-tabbing kills focus. Slack Sidebrowser keeps everything in one pl
 - **PIN protection** + auto-lock (configurable: off / 10s / 30s / 1m / 5m / 1h)
 - **Transparency slider** — see your Slack conversation behind the browser
 - **Self-updating** — check for updates from the ⋮ menu
+- **Quick security actions** — set/change your PIN and secret phrase from the ⋮ menu
 - **Health check and repair** — healthy installs are left running; Slack restarts only when repair is needed
 - **Re-patch after Slack updates** — rerun the installer; Settings repair is available while Sidebrowser is loaded
 
