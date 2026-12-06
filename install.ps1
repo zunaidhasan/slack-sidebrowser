@@ -18,6 +18,14 @@ $zip     = Join-Path $work 'slack-browser-install.zip'
 $payload = @('apply-store-patch.ps1','apply-msix-patch.ps1','sb_main.js','sb_update.cjs','sb_store.cjs','sb_lock.cjs','sb_tabs.cjs','sb_blocker.cjs','sb_search.cjs','sb_easylist.txt','sb_preload.cjs','sb_content_preload.cjs','sb_toolbar.html','sb_toolbar_preload.cjs','sb_unlock.html','sb_settings.html','sb_phrase.html','sb_onboarding.html','uninstall.ps1')
 
 function Say($m) { Write-Host "[sb] $m" }
+function Get-Sha256([string]$file) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $stream = [IO.File]::OpenRead($file)
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $stream.Dispose() }
+  } finally { $sha.Dispose() }
+}
 
 try {
   if (Get-Process -Name 'slack' -ErrorAction SilentlyContinue) {
@@ -47,7 +55,7 @@ try {
       }
     }
     if (-not $expectedHash) { throw 'checksum file has no slack-browser-install.zip entry' }
-    $actualHash = (Get-FileHash $zip -Algorithm SHA256).Hash
+    $actualHash = Get-Sha256 $zip
     if ($actualHash -ne $expectedHash) { throw 'package SHA-256 does not match the release checksum' }
     Say 'release package checksum verified'
   } catch {
@@ -88,7 +96,7 @@ try {
   foreach ($f in $payload) {
     $from = Join-Path $src $f
     $to   = Join-Path $mod $f
-    $same = (Test-Path $to) -and ((Get-FileHash $from).Hash -eq (Get-FileHash $to).Hash)
+    $same = (Test-Path $to) -and ((Get-Sha256 $from) -eq (Get-Sha256 $to))
     Copy-Item $from $to -Force
     Copy-Item $from (Join-Path $mod ('distribute\' + $f)) -Force
     if (-not $same) { $changed++; Say ('  wrote ' + $f) }
