@@ -7,7 +7,7 @@ qualified v1.0 release.
 
 - Add a Git bootstrap and repo-local CMD commands for install, update, repair,
   uninstall, repository sync, and tests.
-- Keep installation compatible with the original release's bundled PIN storage.
+- Overlay current Git sources when refreshing the original release package.
 - Use a built-in .NET SHA-256 implementation during installation.
 - Use Windows PowerShell-compatible ZIP extraction in install and update paths.
 - Validate custom profile home URLs and recover safely from invalid saved URLs.
