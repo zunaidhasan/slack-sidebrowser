@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const store = require('../sb_store.cjs');
 const lock = require('../sb_lock.cjs');
@@ -18,6 +19,58 @@ function temporaryDirectory(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-sidebrowser-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+function pinFlowHarness(hasPin) {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'sb_main.js'), 'utf8');
+  const start = main.indexOf('function unlockSuccess() {');
+  const end = main.indexOf('\ntry { globalThis.sbRequestUnlock', start);
+  assert.ok(start >= 0 && end > start, 'PIN flow source exists');
+  const windows = [];
+  const timers = [];
+  const logs = [];
+  class FakeWindow {
+    constructor() {
+      this.handlers = {};
+      this.destroyed = false;
+      this.webContents = { once() {} };
+      windows.push(this);
+    }
+    setMenu() {}
+    on(name, callback) { this.handlers[name] = callback; }
+    loadFile(_file, options) { this.mode = options.query.mode; return Promise.resolve(); }
+    isDestroyed() { return this.destroyed; }
+    close() {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      if (this.handlers.closed) this.handlers.closed();
+    }
+  }
+  const prelude = `
+    let unlockWin = null, unlockBusy = false, unlockResolve = null;
+    let unlockMode = 'verify', forceSetPin = false, UNLOCKED = false;
+    let minimized = false, manualHide = false;
+    const PIN_FILE = 'sb_pin.json';
+    const S = { parent: null };
+    ${main.slice(start, end)}
+    globalThis.pinTest = {
+      changePin,
+      unlockSuccess,
+      state: () => ({ unlockBusy, forceSetPin }),
+    };
+  `;
+  const sandbox = {
+    BrowserWindow: FakeWindow,
+    MOD_DIR: 'C:\\mock\\slack-browser',
+    fs: { existsSync: () => hasPin },
+    path,
+    isSelfDMActive: async () => true,
+    log(...args) { logs.push(args.join(' ')); },
+    sendStatus() {},
+    setTimeout(callback) { timers.push(callback); return timers.length; },
+  };
+  vm.runInNewContext(prelude, sandbox);
+  return { api: sandbox.pinTest, windows, timers, logs };
 }
 
 test('profiles isolate their partitions and validate home URLs', (t) => {
@@ -103,6 +156,27 @@ test('PIN storage uses scrypt and upgrades legacy SHA-256 records', (t) => {
   assert.equal(lock.read(file).algorithm, 'scrypt');
 });
 
+test('PIN setup opens a set dialog and PIN changes verify before setting a replacement', async () => {
+  const setup = pinFlowHarness(false);
+  setup.api.changePin();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(setup.windows.map((win) => win.mode), ['set'], JSON.stringify({ state: setup.api.state(), logs: setup.logs }));
+  setup.windows[0].close();
+  assert.equal(setup.api.state().forceSetPin, false);
+
+  const change = pinFlowHarness(true);
+  change.api.changePin();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(change.windows.map((win) => win.mode), ['verify']);
+  change.api.unlockSuccess();
+  change.timers.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(change.windows.map((win) => win.mode), ['verify', 'set']);
+  assert.equal(change.api.state().forceSetPin, true);
+  change.windows[1].close();
+  assert.equal(change.api.state().forceSetPin, false);
+});
+
 test('tab registry owns active tab state and monotonically unique IDs', () => {
   const registry = tabs.createRegistry();
   const first = { id: registry.nextId() };
@@ -135,6 +209,49 @@ test('updater hashes binary payloads byte-for-byte and normalizes source newline
   fs.writeFileSync(unixText, 'line one\nline two\n');
   assert.equal(updater.hashFile(windowsText), updater.hashFile(unixText));
   assert.equal(updater.REPO, 'zunaidhasan/slack-sidebrowser');
+});
+
+test('updater quotes user paths and allows Slack restart for its installer fallback', () => {
+  const command = updater.buildInstallerCommand(
+    'C:\\Users\\Win 11\\AppData\\Local\\Temp\\sb-install.ps1',
+    'C:\\Users\\Win 11\\.slack-browser'
+  );
+  assert.match(command, /-File "C:\\Users\\Win 11\\AppData\\Local\\Temp\\sb-install\.ps1"/);
+  assert.match(command, /-HomeDir "C:\\Users\\Win 11\\\.slack-browser" -AllowSlackRestart/);
+});
+
+test('secret phrase editor saves through the preload bridge', async () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'sb_phrase.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(script, 'phrase editor script exists');
+  const elements = new Map();
+  for (const id of ['cur', 'phrase', 'err', 'go']) {
+    elements.set(id, {
+      value: id === 'phrase' ? 'new secret phrase' : '',
+      textContent: '',
+      listeners: {},
+      addEventListener(event, callback) { this.listeners[event] = callback; },
+      focus() {},
+    });
+  }
+  let savedPhrase = '';
+  let closed = false;
+  const window = {
+    sb: {
+      phraseGet: async () => 'old secret phrase',
+      phraseSet: async (phrase) => { savedPhrase = phrase; return { ok: true }; },
+    },
+    close() { closed = true; },
+  };
+  vm.runInNewContext(script[1], {
+    window,
+    document: { getElementById: (id) => elements.get(id) },
+    addEventListener() {},
+  });
+  await Promise.resolve();
+  await elements.get('go').listeners.click();
+  assert.equal(savedPhrase, 'new secret phrase');
+  assert.equal(closed, true);
 });
 
 test('fuzzy search ranks exact and prefix matches before subsequences', () => {

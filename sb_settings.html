@@ -21,13 +21,15 @@
     color:var(--fg); font-size:11.5px; }
   #status { font-size:10.5px; color:#8fa3b8; min-height:12px; }
   #status.ok { color:#3ddc97; } #status.err { color:#e06c6c; } #status.busy { color:#f5c451; }
+  .heading { display:flex; align-items:center; justify-content:space-between; }
+  #b-close { flex:0 0 24px; width:24px; height:22px; }
   .field { width:100%;height:24px;margin-top:5px;border:1px solid var(--bd);border-radius:4px;background:var(--inp);color:var(--fg);font-size:11.5px;box-sizing:border-box;padding:0 8px; }
   .inline { display:flex;align-items:center;gap:8px;font-size:11px;color:#8fa3b8; }
 </style>
 </head>
 <body>
 <div id="wrap">
-  <h3>SLACK BROWSER SETTINGS</h3>
+  <div class="heading"><h3>SLACK BROWSER SETTINGS</h3><button class="btn" id="b-close" title="Close settings" aria-label="Close settings">×</button></div>
   <div class="row">
     <button class="btn" id="b-upd">⟳ Update</button>
     <button class="btn" id="b-bm">☆ Bookmarks</button>
@@ -38,7 +40,7 @@
     <div class="lbl">HEALTH &amp; REPAIR</div>
     <div class="row">
       <button class="btn" id="b-health">Check health</button>
-      <button class="btn" id="b-repair">Re-patch Slack</button>
+      <button class="btn" id="b-repair">Repair Slack</button>
     </div>
   </div>
   <div class="sec">
@@ -91,7 +93,7 @@
   </div>
   <div class="sec">
     <div class="lbl">PIN</div>
-    <button class="btn" id="b-pin" style="width:100%">Change PIN</button>
+    <button class="btn" id="b-pin" style="width:100%">Set / change PIN</button>
   </div>
   <div class="sec">
     <div class="lbl">SECRET PHRASE</div>
@@ -111,8 +113,8 @@
   }
   document.getElementById('b-health').addEventListener('click', checkHealth);
   document.getElementById('b-repair').addEventListener('click', () => {
-    if (!confirm('Re-patching will close and restart Slack. Continue?')) return;
-    setStatus('requesting Administrator approval; Slack will close and restart', 'busy');
+    if (!confirm('Check Slack health and repair only if needed? Slack restarts only when a repair is required.')) return;
+    setStatus('checking Slack health...', 'busy');
     send('sb-repatch');
   });
   checkHealth();
@@ -122,15 +124,15 @@
   });
   document.getElementById('b-dev').addEventListener('click', () => { send('sb-devtools'); });
   document.getElementById('b-pin').addEventListener('click', () => {
-    setStatus('verifying current PIN...', 'busy');
+    setStatus('opening PIN setup...', 'busy');
     send('sb-change-pin');
-    setTimeout(() => setStatus('', ''), 1500);
   });
   document.getElementById('b-phrase').addEventListener('click', () => {
     setStatus('opening phrase editor...', 'busy');
     send('sb-change-phrase');
-    setTimeout(() => setStatus('', ''), 1500);
   });
+  document.getElementById('b-close').addEventListener('click', () => window.close());
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') window.close(); });
   document.getElementById('b-bm').addEventListener('click', () => { send('sb-open-bookmarks'); });
   if (typeof window.sbOnStatus === 'function') window.sbOnStatus((s) => setStatus(s && s.text, s && s.kind));
   // transparency

@@ -22,7 +22,7 @@ Constantly alt-tabbing kills focus. Slack Sidebrowser keeps everything in one pl
 - **PIN protection** + auto-lock (configurable: off / 10s / 30s / 1m / 5m / 1h)
 - **Transparency slider** — see your Slack conversation behind the browser
 - **Self-updating** — check for updates from the ⋮ menu
-- **Health check and re-patch** — check the last patch result and re-apply it from Settings
+- **Health check and repair** — healthy installs are left running; Slack restarts only when repair is needed
 - **Re-patch after Slack updates** — rerun the installer; Settings repair is available while Sidebrowser is loaded
 
 ### Profiles / Workspaces
@@ -114,9 +114,11 @@ Get-FileHash $installer -Algorithm SHA256
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer
 ```
 
-The installer checks for a running Slack process before downloading. It prompts
-for UAC elevation only when patching Slack; do not run the whole PowerShell
-session as Administrator. Downloads use PowerShell's configured default proxy.
+The command-line installer asks you to close Slack before installing. The
+in-app updater stages the update and restarts Slack only when a patch is
+required. UAC elevation is requested only for patching; do not run the whole
+PowerShell session as Administrator. Downloads use PowerShell's configured
+default proxy.
 The patcher also detects classic Win32 Slack under `%LOCALAPPDATA%\slack` and
 has portable/classic fallbacks when Store package files cannot be patched.
 

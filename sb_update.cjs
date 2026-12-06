@@ -111,6 +111,14 @@ function extract(zip, dest) {
   });
 }
 
+function buildInstallerCommand(installPath, modDir) {
+  const psQuote = (value) => "'" + String(value).replace(/'/g, "''") + "'";
+  const argLine = '-NoProfile -ExecutionPolicy Bypass -File "' + installPath
+    + '" -HomeDir "' + modDir + '" -AllowSlackRestart';
+  return '$argLine = ' + psQuote(argLine)
+    + "; Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argLine";
+}
+
 // --- self-bootstrapping: download and run the installer ---
 // This is the most reliable update path: the installer handles everything
 // (downloads latest zip, copies all files, patches Slack, restarts Slack).
@@ -123,12 +131,18 @@ async function runInstaller(modDir, onStatus) {
     const installPath = path.join(os.tmpdir(), 'sb-install-' + Date.now() + '.ps1');
     fs.writeFileSync(installPath, buf);
     say('launching installer (UAC prompt)...', 'busy');
-    // run with elevation via PowerShell Start-Process -Verb RunAs
-    execFile('powershell.exe', [
-      '-NoProfile', '-Command',
-      'Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File \\"' + installPath + '\\" -HomeDir \\"' + modDir + '\\""'
-    ], { windowsHide: true }, (err) => {
-      if (err) { try { say('installer launch failed', 'err'); } catch (_) {} }
+    const command = buildInstallerCommand(installPath, modDir);
+    await new Promise((resolve, reject) => {
+      execFile('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command', command,
+      ], { windowsHide: true, timeout: 30000 }, (err, _stdout, stderr) => {
+        if (err) {
+          const detail = String(stderr || err.message).trim().slice(0, 200);
+          reject(new Error(detail || err.message));
+        } else {
+          resolve();
+        }
+      });
     });
     say('installer launched - Slack will restart', 'ok');
     return { state: 'installer', changed: [] };
@@ -217,6 +231,12 @@ async function checkAndApply(modDir, onStatus) {
 
     if (!changed.length) { say('up to date', 'ok'); return { state: 'current', changed: [] }; }
 
+    const needRestart = changed.some((f) => f !== 'sb_toolbar.html');
+    if (needRestart) {
+      say('update available; launching the installer to patch and restart Slack...', 'busy');
+      return await runInstaller(modDir, onStatus);
+    }
+
     for (const f of changed) {
       const from = path.join(src, f);
       fs.copyFileSync(from, path.join(modDir, f));
@@ -226,18 +246,12 @@ async function checkAndApply(modDir, onStatus) {
       }
     }
 
-    // sb_toolbar.html is pure markup/CSS/JS loaded via loadFile() at runtime, so
-    // it can be hot-reloaded without a Slack restart. Everything else (main
-    // process code, preloads, patchers) is cached at boot and needs a restart.
-    const needRestart = changed.some((f) => f !== 'sb_toolbar.html');
-
-    if (needRestart) say('updated ' + changed.length + ' file(s) - restarting Slack', 'ok');
-    else say('updated ' + changed.length + ' file(s) - no restart needed', 'ok');
-    return { state: 'updated', changed: changed, needRestart: needRestart };
+    // The toolbar is pure markup loaded at runtime, so it alone can be hot-reloaded.
+    say('updated toolbar - no restart needed', 'ok');
+    return { state: 'updated', changed: changed, needRestart: false };
   } catch (e) {
     const msg = String((e && e.message) || e);
-    // if the updater itself is broken, fall back to the installer
-    say('update failed, launching installer...', 'err');
+    say('update check failed: ' + msg.slice(0, 80) + '; trying the installer...', 'busy');
     return await runInstaller(modDir, onStatus);
   } finally {
     busy = false;
@@ -252,4 +266,5 @@ module.exports = {
   REPO: REPO,
   BRANCH: BRANCH,
   hashFile: hash,
+  buildInstallerCommand: buildInstallerCommand,
 };

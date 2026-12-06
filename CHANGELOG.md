@@ -18,6 +18,9 @@ qualified v1.0 release.
 - Add split, focus, and Picture-in-Picture modes, optional own-DM link actions,
   theme matching, and first-run onboarding.
 - Add Settings health/repair, Slack re-patching, and restoration support.
+- Keep Settings open until explicitly closed; skip repair restarts for healthy installs.
+- Fix PIN-change dialog completion and route phrase editing through the secure preload bridge.
+- Make in-app update fallback overlay current sources and target the active Sidebrowser data directory.
 - Correct the updater repository and verify release package checksums.
 - Make the installer fail clearly when elevation or Slack patch verification
   fails instead of reporting a successful install.

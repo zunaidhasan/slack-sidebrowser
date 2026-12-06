@@ -6,13 +6,19 @@
      backups are left alone, so the same command works as the updater
   3) runs apply-store-patch.ps1 elevated -> patches Store Slack and restarts it
 #>
+param(
+  [string]$HomeDir,
+  [switch]$AllowSlackRestart
+)
+
 $ErrorActionPreference = 'Stop'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $repo    = 'zunaidhasan/slack-sidebrowser'
 $zipUrl  = "https://github.com/$repo/releases/latest/download/slack-browser-install.zip"
 $sumsUrl = "https://github.com/$repo/releases/latest/download/SHA256SUMS.txt"
-$mod     = Join-Path $env:USERPROFILE '.slack-browser'
+$sourceUrl = "https://github.com/$repo/archive/refs/heads/main.zip"
+$mod     = if ($HomeDir) { $HomeDir } else { Join-Path $env:USERPROFILE '.slack-browser' }
 $work    = Join-Path $env:TEMP ('sb-install-' + [Guid]::NewGuid().ToString('N'))
 $zip     = Join-Path $work 'slack-browser-install.zip'
 $payload = @('apply-store-patch.ps1','apply-msix-patch.ps1','sb_main.js','sb_update.cjs','sb_store.cjs','sb_lock.cjs','sb_tabs.cjs','sb_blocker.cjs','sb_search.cjs','sb_easylist.txt','sb_preload.cjs','sb_content_preload.cjs','sb_toolbar.html','sb_toolbar_preload.cjs','sb_unlock.html','sb_settings.html','sb_phrase.html','sb_onboarding.html','uninstall.ps1')
@@ -33,10 +39,14 @@ function Expand-Zip([string]$archive, [string]$destination) {
 
 try {
   if (Get-Process -Name 'slack' -ErrorAction SilentlyContinue) {
-    Say 'Slack is running. Close Slack before installing to avoid file-locking problems.'
-    [void](Read-Host 'Press Enter after closing Slack, or Ctrl+C to cancel')
-    if (Get-Process -Name 'slack' -ErrorAction SilentlyContinue) {
-      throw 'Slack is still running. Close all Slack windows and rerun the installer.'
+    if ($AllowSlackRestart) {
+      Say 'Slack will close and restart after the update is staged.'
+    } else {
+      Say 'Slack is running. Close Slack before installing to avoid file-locking problems.'
+      [void](Read-Host 'Press Enter after closing Slack, or Ctrl+C to cancel')
+      if (Get-Process -Name 'slack' -ErrorAction SilentlyContinue) {
+        throw 'Slack is still running. Close all Slack windows and rerun the installer.'
+      }
     }
   }
 
@@ -91,6 +101,28 @@ try {
         Copy-Item $from $to -Force
         Say ('  refreshed source: ' + $f)
       }
+    }
+  } else {
+    Say 'refreshing source files from GitHub...'
+    $sourceZip = Join-Path $work 'source.zip'
+    $sourceRoot = Join-Path $work 'source'
+    Invoke-WebRequest -Uri $sourceUrl -OutFile $sourceZip -UseBasicParsing
+    if ((Get-Item $sourceZip).Length -lt 1KB) { throw 'source archive is empty' }
+    New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
+    Expand-Zip $sourceZip $sourceRoot
+    $sourceTree = $null
+    if (Test-Path (Join-Path $sourceRoot 'apply-store-patch.ps1')) {
+      $sourceTree = $sourceRoot
+    } else {
+      $sourceTree = Get-ChildItem $sourceRoot -Directory -Recurse -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.FullName 'apply-store-patch.ps1') } |
+        Select-Object -First 1 -ExpandProperty FullName
+    }
+    if (-not $sourceTree) { throw 'GitHub source archive does not contain the installer payload.' }
+    foreach ($f in $payload) {
+      $from = Join-Path $sourceTree $f
+      if (-not (Test-Path $from)) { throw "GitHub source archive is incomplete: missing $f" }
+      Copy-Item $from (Join-Path $src $f) -Force
     }
   }
   foreach ($f in ($payload + 'work\app.new.asar')) {

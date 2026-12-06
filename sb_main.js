@@ -110,7 +110,7 @@ function openSettingsWindow() {
     if (settingsWin && !settingsWin.isDestroyed()) { settingsWin.focus(); return; }
     const wb = (S.parent && !S.parent.isDestroyed()) ? S.parent.getBounds() : { x: 100, y: 100, width: 900, height: 700 };
     const w = new BrowserWindow({
-      width: 300, height: 620,
+      width: 300, height: 620, show: false,
       x: Math.max(0, wb.x + wb.width - 310),
       y: Math.max(0, wb.y + 60),
       frame: false, resizable: false, skipTaskbar: true, alwaysOnTop: true,
@@ -118,17 +118,16 @@ function openSettingsWindow() {
         preload: path.join(MOD_DIR, 'sb_toolbar_preload.cjs') },
     });
     settingsWin = w;
-    w.loadFile(path.join(MOD_DIR, 'sb_settings.html')).catch((err) => { log('settings load err', String(err && err.message)); });
-    w.webContents.once('did-finish-load', () => {
-      if (S.theme && !w.isDestroyed()) w.webContents.send('sb-theme', S.theme);
+    w.loadFile(path.join(MOD_DIR, 'sb_settings.html')).catch((err) => {
+      log('settings load err', String(err && err.message));
+      if (!w.isDestroyed()) w.close();
     });
-    // defer blur-close to avoid a close-during-creation race
-    setTimeout(() => {
-      try {
-        if (!w || w.isDestroyed()) return;
-        w.on('blur', () => { try { if (w && !w.isDestroyed()) w.close(); } catch (_) {} });
-      } catch (_) {}
-    }, 400);
+    w.webContents.once('did-finish-load', () => {
+      if (w.isDestroyed()) return;
+      if (S.theme) w.webContents.send('sb-theme', S.theme);
+      w.show();
+      w.focus();
+    });
     w.on('closed', () => { settingsWin = null; });
     log('settings window opened');
   } catch (err) {
@@ -1033,29 +1032,51 @@ function closeUnlock() {
 
 // change the user's PIN: verify the old one first, then set a new one
 function changePin() {
-  if (unlockBusy) return;
+  if (unlockBusy) {
+    sendStatus('A PIN dialog is already open.', 'busy');
+    return;
+  }
   if (!fs.existsSync(PIN_FILE)) {
-    // no pin yet -> just set one
     forceSetPin = true;
-    requestUnlock(() => { forceSetPin = false; log('pin set'); }, 'set');
+    requestUnlock((ok) => {
+      forceSetPin = false;
+      if (ok) { log('pin set'); sendStatus('PIN set.', 'ok'); }
+      else sendStatus('PIN setup cancelled or unavailable. Open your own DM and try again.', 'err');
+    }, 'set');
     return;
   }
   requestUnlock((ok) => {
     unlockBusy = false;
-    if (!ok) { forceSetPin = false; log('pin change cancelled'); return; }
+    if (!ok) {
+      forceSetPin = false;
+      log('pin change cancelled');
+      sendStatus('PIN change cancelled.', 'busy');
+      return;
+    }
     forceSetPin = true;
+    sendStatus('PIN verified. Enter a new PIN.', 'busy');
     setTimeout(() => {
-      requestUnlock(() => { forceSetPin = false; log('pin changed'); }, 'set');
+      requestUnlock((setOk) => {
+        forceSetPin = false;
+        if (setOk) { log('pin changed'); sendStatus('PIN changed.', 'ok'); }
+        else sendStatus('PIN change cancelled.', 'busy');
+      }, 'set');
     }, 250);
   }, 'verify');
 }
 
 async function requestUnlock(onOk, modeOverride) {
-  if (unlockBusy) return;
+  const finish = (ok) => { try { if (onOk) onOk(!!ok); } catch (err) { log('unlock callback err', String(err && err.message)); } };
+  if (unlockBusy) { finish(false); return false; }
+  unlockBusy = true;
   let st = false;
   try { st = await isSelfDMActive(); } catch (_) { st = false; }
-  if (!st) { log('unlock aborted: not self DM'); return; }
-  unlockBusy = true;
+  if (!st) {
+    unlockBusy = false;
+    log('unlock aborted: not self DM');
+    finish(false);
+    return false;
+  }
   if (modeOverride) unlockMode = modeOverride;
   else unlockMode = fs.existsSync(PIN_FILE) ? 'verify' : 'set';
   try {
@@ -1074,16 +1095,23 @@ async function requestUnlock(onOk, modeOverride) {
       unlockBusy = false;
       if (unlockResolve) { const cb = unlockResolve; unlockResolve = null; cb(false); }
     });
-    // after a successful PIN submit the loader resolves -> callback
-    unlockResolve = (ok) => { try { if (ok && onOk) onOk(); } catch (_) {} };
-    unlockWin.loadFile(path.join(MOD_DIR, 'sb_unlock.html'), { query: { mode: unlockMode } });
-    unlockWin.webContents.once('did-finish-load', () => {
-      try { unlockWin.show(); unlockWin.focus(); } catch (_) {}
+    unlockResolve = finish;
+    const w = unlockWin;
+    w.loadFile(path.join(MOD_DIR, 'sb_unlock.html'), { query: { mode: unlockMode } }).catch((err) => {
+      log('unlock page load error', String(err && err.message));
+      if (!w.isDestroyed()) w.close();
     });
+    w.webContents.once('did-finish-load', () => { try { if (!w.isDestroyed()) { w.show(); w.focus(); } } catch (_) {} });
     log('unlock window opened mode=' + unlockMode);
+    return true;
   } catch (err) {
     unlockBusy = false;
     log('unlock window error', String(err));
+    const cb = unlockResolve;
+    unlockResolve = null;
+    if (cb) cb(false);
+    else finish(false);
+    return false;
   }
 }
 try { globalThis.sbRequestUnlock = requestUnlock; } catch (_) {}
@@ -1186,7 +1214,7 @@ async function phraseTick() {
         }
       } catch (_) {}
       log('phrase detected');
-      requestUnlock(() => { isSelfDMActive().then((ok) => { if (ok) show(); }); });
+      requestUnlock((ok) => { if (ok) isSelfDMActive().then((active) => { if (active) show(); }); });
     }
   } catch (_) {}
   finally { phraseBusy = false; }
@@ -1257,6 +1285,12 @@ function requestRepatch() {
     return;
   }
 
+  const health = checkSidebrowserHealth();
+  if (health.kind === 'ok') {
+    sendStatus(health.text + ' No repair is needed.', 'ok');
+    return;
+  }
+
   const patcher = path.join(MOD_DIR, 'apply-store-patch.ps1');
   const missing = REPAIR_FILES.filter((file) => !fs.existsSync(path.join(MOD_DIR, file)));
   if (missing.length) {
@@ -1265,7 +1299,7 @@ function requestRepatch() {
   }
 
   repairInProgress = true;
-  sendStatus('requesting Administrator approval; Slack will close and restart', 'busy');
+  sendStatus('repair required; requesting Administrator approval. Slack will close and restart to apply it.', 'busy');
   const command = [
     "$argLine = '-NoProfile -ExecutionPolicy Bypass -File \"' + $env:SB_PATCHER_PATH + '\" -HomeDir \"' + $env:SB_MOD_DIR + '\"'",
     "try { Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argLine } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
@@ -1557,15 +1591,28 @@ function bindIPC() {
     phrase = String(phrase || '').trim();
     if (phrase.length < 3) return { ok: false, msg: 'minimum 3 characters' };
     const st = getStore();
-    if (st) st.setUI({ phrase: phrase });
-    log('phrase changed to: ' + phrase);
+    if (!st) return { ok: false, msg: 'Settings storage is unavailable.' };
+    st.setUI({ phrase: phrase });
+    if (getPhrase() !== phrase) {
+      log('phrase save failed: settings could not be persisted');
+      return { ok: false, msg: 'Could not save the phrase. Check the Sidebrowser data folder permissions.' };
+    }
+    log('secret phrase changed');
+    sendStatus('Secret phrase saved.', 'ok');
     return { ok: true };
   });
   ipcMain.on('sb-change-phrase', () => {
     try {
-      if (unlockBusy) return;
+      if (unlockBusy) {
+        sendStatus('Finish or close the current PIN dialog first.', 'busy');
+        return;
+      }
       isSelfDMActive().then((ok) => {
-        if (!ok) { log('phrase change aborted: not own DM'); return; }
+        if (!ok) {
+          log('phrase change aborted: not own DM');
+          sendStatus('Open your own DM before changing the secret phrase.', 'err');
+          return;
+        }
         const w = new BrowserWindow({
           width: 360, height: 200, frame: false, resizable: false,
           alwaysOnTop: true, skipTaskbar: true, show: false,
@@ -1574,10 +1621,16 @@ function bindIPC() {
           webPreferences: { preload: path.join(MOD_DIR, 'sb_preload.cjs'), contextIsolation: true, nodeIntegration: false },
         });
         w.setMenu(null);
-        w.loadFile(path.join(MOD_DIR, 'sb_phrase.html'));
-        w.webContents.once('did-finish-load', () => { try { w.show(); w.focus(); } catch (_) {} });
-        w.on('closed', () => {});
-      }).catch(() => {});
+        w.loadFile(path.join(MOD_DIR, 'sb_phrase.html')).catch((err) => {
+          log('phrase window load err', String(err && err.message));
+          sendStatus('Could not open the phrase editor.', 'err');
+          if (!w.isDestroyed()) w.close();
+        });
+        w.webContents.once('did-finish-load', () => { try { if (!w.isDestroyed()) { w.show(); w.focus(); } } catch (_) {} });
+      }).catch((err) => {
+        log('phrase eligibility check err', String(err && err.message));
+        sendStatus('Could not check the current Slack conversation.', 'err');
+      });
     } catch (e) { log('changePhrase err', String(e && e.message)); }
   });
   // ---- settings popup window (floats above everything; auto-closes on blur)
@@ -1830,7 +1883,7 @@ try {
           if (S.shown) { manualHide = true; hide(); }
           else { manualHide = false; show(); }
         } else {
-          requestUnlock(() => { isSelfDMActive().then((stillOwnDM) => { if (stillOwnDM) show(); }); });
+          requestUnlock((ok) => { if (ok) isSelfDMActive().then((stillOwnDM) => { if (stillOwnDM) show(); }); });
         }
       }).catch((err) => log('activation hotkey err', String(err && err.message)));
     });

@@ -25,23 +25,25 @@
   <div class="hint">Type this phrase in your own DM to unlock the browser. Default: "enjoy you"</div>
 </div>
 <script>
-  const { ipcRenderer } = require('electron');
   const cur = document.getElementById('cur');
   const input = document.getElementById('phrase');
   const err = document.getElementById('err');
-  ipcRenderer.invoke('sb-phrase-get').then((v) => {
+  const sb = window.sb;
+  if (!sb) err.textContent = 'Phrase controls are unavailable. Repair the installation and try again.';
+  else sb.phraseGet().then((v) => {
     if (v) cur.textContent = 'Current: ' + v;
-  }).catch(() => {});
+  }).catch((e) => { err.textContent = 'Could not load phrase: ' + String(e && e.message || e); });
   async function submit() {
+    if (!sb) return;
     const val = input.value.trim();
     if (!val) { err.textContent = 'Phrase cannot be empty'; return; }
     if (val.length < 3) { err.textContent = 'Minimum 3 characters'; return; }
     err.textContent = '';
     try {
-      const r = await ipcRenderer.invoke('sb-phrase-set', val);
+      const r = await sb.phraseSet(val);
       if (r && r.ok) { window.close(); return; }
       err.textContent = (r && r.msg) || 'Failed to save';
-    } catch (e) { err.textContent = 'Error'; }
+    } catch (e) { err.textContent = 'Could not save phrase: ' + String(e && e.message || e); }
   }
   document.getElementById('go').addEventListener('click', submit);
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') submit(); });
