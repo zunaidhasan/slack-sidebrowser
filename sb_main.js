@@ -1232,11 +1232,21 @@ function getUpdater() {
   return updater;
 }
 
+function getLiveWebContents(owner) {
+  try {
+    const wc = owner && owner.webContents;
+    return wc && !wc.isDestroyed() ? wc : null;
+  } catch (err) {
+    log('webContents lookup err', String(err && err.message));
+    return null;
+  }
+}
+
 function sendStatus(text, kind) {
   const status = { text: text, kind: kind };
-  for (const win of [S.toolbar, settingsWin]) {
-    const wc = win && !win.isDestroyed() ? win.webContents : null;
-    if (!wc || wc.isDestroyed()) continue;
+  for (const owner of [S.toolbar, settingsWin]) {
+    const wc = getLiveWebContents(owner);
+    if (!wc) continue;
     try { wc.send('sb-update-status', status); } catch (err) { log('status send err', String(err && err.message)); }
   }
 }
@@ -1323,8 +1333,8 @@ function requestRepatch() {
 }
 
 function sendToolbar(channel, payload) {
-  const wc = S.toolbar && !S.toolbar.isDestroyed() ? S.toolbar.webContents : null;
-  if (!wc || wc.isDestroyed()) return;
+  const wc = getLiveWebContents(S.toolbar);
+  if (!wc) return;
   try { wc.send(channel, payload); } catch (err) { log(channel + ' send err', String(err && err.message)); }
 }
 
@@ -1424,9 +1434,9 @@ function syncTheme() {
     try { theme = JSON.parse(raw); } catch (_) { return; }
     if (!theme || (S.theme && S.theme.mode === theme.mode && S.theme.background === theme.background && S.theme.foreground === theme.foreground)) return;
     S.theme = theme;
-    for (const win of [S.toolbar, settingsWin]) {
-      const wc = win && !win.isDestroyed() ? win.webContents : null;
-      if (wc && !wc.isDestroyed()) wc.send('sb-theme', theme);
+    for (const owner of [S.toolbar, settingsWin]) {
+      const wc = getLiveWebContents(owner);
+      if (wc) wc.send('sb-theme', theme);
     }
   }).catch((err) => log('theme sync err', String(err && err.message)));
 }
@@ -1638,8 +1648,9 @@ function bindIPC() {
   // ---- settings popup window (floats above everything; auto-closes on blur)
   ipcMain.on('sb-open-settings', () => { openSettingsWindow(); });
   ipcMain.on('sb-open-bookmarks', () => {
-    if (S.toolbar && !S.toolbar.isDestroyed()) {
-      try { S.toolbar.webContents.executeJavaScript('window.sbToggleBM && window.sbToggleBM()').catch(() => {}); } catch (_) {}
+    const wc = getLiveWebContents(S.toolbar);
+    if (wc) {
+      try { wc.executeJavaScript('window.sbToggleBM && window.sbToggleBM()').catch(() => {}); } catch (_) {}
     }
   });
   // ---- bookmarks

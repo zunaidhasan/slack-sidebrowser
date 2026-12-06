@@ -31,7 +31,6 @@
 <div id="wrap">
   <div class="heading"><h3>SLACK BROWSER SETTINGS</h3><button class="btn" id="b-close" title="Close settings" aria-label="Close settings">×</button></div>
   <div class="row">
-    <button class="btn" id="b-upd">⟳ Update</button>
     <button class="btn" id="b-bm">☆ Bookmarks</button>
     <button class="btn" id="b-dev">⚙ DevTools</button>
   </div>
@@ -110,10 +109,6 @@
     send('sb-repatch');
   });
   checkHealth();
-  document.getElementById('b-upd').addEventListener('click', () => {
-    setStatus('checking GitHub...', 'busy');
-    send('sb-update-check');
-  });
   document.getElementById('b-dev').addEventListener('click', () => { send('sb-devtools'); });
   document.getElementById('b-close').addEventListener('click', () => window.close());
   document.addEventListener('keydown', (event) => { if (event.key === 'Escape') window.close(); });

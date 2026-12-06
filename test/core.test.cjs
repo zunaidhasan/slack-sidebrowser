@@ -262,6 +262,39 @@ test('PIN and secret phrase actions live in the toolbar menu, not Settings', () 
   assert.match(toolbar, /getElementById\('m-pin'\)[\s\S]*?send\('sb-change-pin'\)/);
   assert.match(toolbar, /getElementById\('m-phrase'\)[\s\S]*?send\('sb-change-phrase'\)/);
   assert.doesNotMatch(settings, /id="b-pin"|id="b-phrase"/);
+  assert.doesNotMatch(settings, /b-upd|sb-update-check/);
+  const updateHandler = toolbar.match(/getElementById\('m-upd'\)\.addEventListener\('click', \(\) => \{([\s\S]*?)\n  \}\);/);
+  assert.ok(updateHandler);
+  assert.match(updateHandler[1], /confirm\(/);
+  assert.match(updateHandler[1], /send\('sb-update-check'\)/);
+});
+
+test('status delivery supports BrowserView owners and skips destroyed webContents', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'sb_main.js'), 'utf8');
+  const start = main.indexOf('function getLiveWebContents(owner) {');
+  const end = main.indexOf('\nfunction normalizedVersion', start);
+  assert.ok(start >= 0 && end > start, 'status delivery source exists');
+  const sandbox = { log() {} };
+  vm.runInNewContext(`
+    const sent = [];
+    let S, settingsWin;
+    ${main.slice(start, end)}
+    globalThis.statusTest = {
+      run(toolbar, settings) {
+        S = { toolbar };
+        settingsWin = settings;
+        sendStatus('ready', 'ok');
+      },
+      sent,
+    };
+  `, sandbox);
+
+  const sent = [];
+  const toolbar = { webContents: { isDestroyed: () => false, send: (...args) => sent.push(['toolbar', ...args]) } };
+  const settings = { webContents: { isDestroyed: () => false, send: (...args) => sent.push(['settings', ...args]) } };
+  sandbox.statusTest.run(toolbar, settings);
+  sandbox.statusTest.run({ webContents: { isDestroyed: () => true, send() { assert.fail('destroyed webContents must not receive status'); } } }, null);
+  assert.deepEqual(sent.map(([owner]) => owner), ['toolbar', 'settings']);
 });
 
 test('fuzzy search ranks exact and prefix matches before subsequences', () => {

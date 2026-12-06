@@ -212,6 +212,7 @@
     if (palette.classList.contains('open')) { palette.classList.remove('open'); send('sb-palette-close'); }
   });
   document.getElementById('m-upd').addEventListener('click', () => {
+    if (!confirm('Installing an update may close and restart Slack. Check for and install updates now?')) return;
     setStatus('checking GitHub...', 'busy');
     menu.classList.remove('open');
     send('sb-menu', false);
