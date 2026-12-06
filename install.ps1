@@ -70,6 +70,13 @@ try {
       Where-Object { Test-Path (Join-Path $_.FullName 'apply-store-patch.ps1') -ErrorAction SilentlyContinue } | Select-Object -First 1
     if ($dir) { $src = $dir.FullName }
   }
+  if (-not (Test-Path (Join-Path $src 'sb_lock.cjs'))) {
+    $mainSource = Join-Path $src 'sb_main.js'
+    if ((Test-Path $mainSource) -and ((Get-Content $mainSource -Raw) -notmatch 'sb_lock\.cjs')) {
+      $payload = @($payload | Where-Object { $_ -ne 'sb_lock.cjs' })
+      Say 'legacy release detected; its PIN storage is bundled in sb_main.js'
+    }
+  }
   foreach ($f in ($payload + 'work\app.new.asar')) {
     if (-not (Test-Path (Join-Path $src $f))) { throw "package is incomplete: missing $f" }
   }

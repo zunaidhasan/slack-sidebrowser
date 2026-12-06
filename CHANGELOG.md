@@ -7,6 +7,7 @@ qualified v1.0 release.
 
 - Add a Git bootstrap and repo-local CMD commands for install, update, repair,
   uninstall, repository sync, and tests.
+- Keep installation compatible with the original release's bundled PIN storage.
 - Validate custom profile home URLs and recover safely from invalid saved URLs.
 - Fix a recursive diagnostic logging path when the tab registry is unavailable.
 - Add isolated Work, Personal, Research, and custom browser profiles.
