@@ -29,8 +29,21 @@ test('profiles isolate their partitions and validate home URLs', (t) => {
   assert.equal(store.partitionFor('research'), 'persist:slack-embedded-browser-research');
   assert.equal(store.setProfileHome('work', 'file:///secret'), null);
   assert.equal(store.setProfileHome('work', 'https://example.com').home, 'https://example.com/');
+  assert.equal(store.addProfile({ name: 'Unsafe', home: 'file:///secret' }), null);
+  assert.equal(store.addProfile({ name: 'Docs', home: 'https://docs.example' }).home, 'https://docs.example/');
   assert.equal(store.setActiveProfile('research'), 'research');
-  assert.equal(store.getActiveProfileId(), 'research');
+});
+
+test('invalid saved profile home URLs fall back to the default', (t) => {
+  const dir = temporaryDirectory(t);
+  store.setDir(dir);
+  fs.writeFileSync(path.join(dir, 'sb_ui.json'), JSON.stringify({
+    profiles: [{ id: 'custom', name: 'Custom', home: 'file:///secret' }],
+    activeProfile: 'custom',
+  }));
+
+  assert.equal(store.getProfile('custom').home, store.DEFAULT_HOME);
+  assert.equal(store.getActiveProfileId(), 'custom');
 });
 
 test('legacy bookmarks migrate into Personal and bookmark caps are enforced', (t) => {

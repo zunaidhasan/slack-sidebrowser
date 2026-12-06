@@ -5,6 +5,10 @@ qualified v1.0 release.
 
 ## Unreleased
 
+- Add a Git bootstrap and repo-local CMD commands for install, update, repair,
+  uninstall, repository sync, and tests.
+- Validate custom profile home URLs and recover safely from invalid saved URLs.
+- Fix a recursive diagnostic logging path when the tab registry is unavailable.
 - Add isolated Work, Personal, Research, and custom browser profiles.
 - Add the command palette, profile-aware history/bookmarks/download records,
   and built-in network filtering.

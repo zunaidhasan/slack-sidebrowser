@@ -68,11 +68,12 @@ function sanitizeProfile(p) {
   if (!p || typeof p !== 'object') return null;
   const id = String(p.id || '').trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return null;
+  const home = normalizeHome(p.home);
   const rawColor = String(p.color || '#36c5f0');
   return {
     id: id,
     name: String(p.name || id).trim().slice(0, 40) || id,
-    home: String(p.home || DEFAULT_HOME).trim() || DEFAULT_HOME,
+    home: home || DEFAULT_HOME,
     color: /^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : '#36c5f0',
   };
 }
@@ -130,13 +131,15 @@ function setActiveProfile(id) {
 function addProfile(opts) {
   const list = ensureProfiles();
   const name = String((opts && opts.name) || 'Profile').trim().slice(0, 40) || 'Profile';
+  const home = normalizeHome(opts && opts.home);
+  if (!home) return null;
   let id = slug(name);
   let n = 2;
   while (list.some((p) => p.id === id)) { id = slug(name) + '-' + n; n++; }
   const p = sanitizeProfile({
     id: id,
     name: name,
-    home: (opts && opts.home) || DEFAULT_HOME,
+    home: home,
     color: (opts && opts.color) || '#8fa3b8',
   });
   list.push(p);

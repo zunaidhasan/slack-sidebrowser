@@ -74,6 +74,35 @@ Fast, fuzzy-search overlay that works across:
 
 ## Install / Update
 
+### Quick setup and commands
+
+Run this short PowerShell bootstrap to clone/update the Git repository and
+install the latest checksum-verified release package:
+
+```powershell
+$repo = "$HOME\slack-sidebrowser"
+if (-not (Test-Path "$repo\.git")) { git clone --depth 1 https://github.com/zunaidhasan/slack-sidebrowser.git $repo }
+& "$repo\setup.ps1"
+```
+
+The repository is kept at `%USERPROFILE%\slack-sidebrowser`. From that folder,
+use `sb.cmd` for lifecycle commands:
+
+```cmd
+sb.cmd install
+sb.cmd update
+sb.cmd repair
+sb.cmd uninstall
+sb.cmd sync
+sb.cmd test
+```
+
+`update` fast-forwards the Git checkout before installing the latest release;
+`sync` only updates the checkout. `install` and `repair` both refresh the
+verified release payload and re-patch Slack. Uninstall restores Slack but
+preserves Sidebrowser user data. Git for Windows is required for setup and
+repository sync; Node.js 18+ is required only for tests.
+
 Download the installer to a local file so you can inspect it before running:
 
 ```powershell

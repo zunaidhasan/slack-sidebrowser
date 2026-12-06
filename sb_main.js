@@ -61,10 +61,12 @@ function log(...args) {
         try { fs.unlinkSync(LOG + '.1'); } catch (_old) {}
         fs.renameSync(LOG, LOG + '.1');
       }
-      if (tabRegistryLoadError) log('tab registry module missing; using compatibility fallback', String(tabRegistryLoadError && tabRegistryLoadError.message));
     } catch (_rot) {}
     fs.appendFileSync(LOG, '[' + new Date().toISOString() + '] ' + args.join(' ') + '\n');
   } catch (_) {}
+}
+if (tabRegistryLoadError) {
+  log('tab registry module missing; using compatibility fallback', String(tabRegistryLoadError.message || tabRegistryLoadError));
 }
 
 try {
@@ -1614,7 +1616,8 @@ function bindIPC() {
     if (!st || !st.addProfile) return [];
     const name = String((p && p.name) || '').trim();
     if (!name) throw new Error('Profile name is required');
-    st.addProfile({ name: name, home: (p && p.home) || DEFAULT_HOME, color: (p && p.color) || '#8fa3b8' });
+    const profile = st.addProfile({ name: name, home: (p && p.home) || DEFAULT_HOME, color: (p && p.color) || '#8fa3b8' });
+    if (!profile) throw new Error('Home must be a valid HTTP or HTTPS URL');
     pushUpdate();
     return st.listProfiles();
   });
