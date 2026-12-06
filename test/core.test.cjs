@@ -24,7 +24,7 @@ function temporaryDirectory(t) {
 function pinFlowHarness(hasPin) {
   const main = fs.readFileSync(path.join(__dirname, '..', 'sb_main.js'), 'utf8');
   const start = main.indexOf('function unlockSuccess() {');
-  const end = main.indexOf('\ntry { globalThis.sbRequestUnlock', start);
+  const end = main.indexOf('\n// ===================== SECRET PHRASE TRIGGER', start);
   assert.ok(start >= 0 && end > start, 'PIN flow source exists');
   const windows = [];
   const timers = [];
@@ -39,6 +39,8 @@ function pinFlowHarness(hasPin) {
     setMenu() {}
     on(name, callback) { this.handlers[name] = callback; }
     loadFile(_file, options) { this.mode = options.query.mode; return Promise.resolve(); }
+    show() { this.visible = true; }
+    focus() {}
     isDestroyed() { return this.destroyed; }
     close() {
       if (this.destroyed) return;
@@ -52,10 +54,22 @@ function pinFlowHarness(hasPin) {
     let minimized = false, manualHide = false;
     const PIN_FILE = 'sb_pin.json';
     const S = { parent: null };
+    let storedPin = ${hasPin ? "'1234'" : 'null'};
+    const pinStore = {
+      read: () => storedPin ? { hash: 'stored' } : null,
+      write: (_file, pin) => { storedPin = String(pin); return true; },
+      verify: (_file, pin) => ({ ok: storedPin === String(pin) }),
+    };
+    function pinRead() { return pinStore.read(PIN_FILE); }
+    function pinWrite(pin) { return pinStore.write(PIN_FILE, pin); }
+    const ipcHandlers = {};
+    const ipcMain = { handle: (channel, handler) => { ipcHandlers[channel] = handler; } };
     ${main.slice(start, end)}
     globalThis.pinTest = {
       changePin,
       unlockSuccess,
+      submitPin: (pin) => ipcHandlers['sb-pin-submit']({}, pin),
+      currentPin: () => storedPin,
       state: () => ({ unlockBusy, forceSetPin }),
     };
   `;
@@ -158,21 +172,27 @@ test('PIN storage uses scrypt and upgrades legacy SHA-256 records', (t) => {
 
 test('PIN setup opens a set dialog and PIN changes verify before setting a replacement', async () => {
   const setup = pinFlowHarness(false);
-  setup.api.changePin();
+  assert.equal((await setup.api.changePin()).ok, true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(setup.windows.map((win) => win.mode), ['set'], JSON.stringify({ state: setup.api.state(), logs: setup.logs }));
   setup.windows[0].close();
   assert.equal(setup.api.state().forceSetPin, false);
 
   const change = pinFlowHarness(true);
-  change.api.changePin();
+  assert.equal((await change.api.changePin()).ok, true);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(change.windows.map((win) => win.mode), ['verify']);
-  change.api.unlockSuccess();
+  const wrongPin = await change.api.submitPin('wrong');
+  assert.equal(wrongPin.ok, false);
+  assert.equal(wrongPin.msg, 'Wrong PIN.');
+  assert.equal((await change.api.submitPin('1234')).ok, true);
   change.timers.shift()();
+  await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(change.windows.map((win) => win.mode), ['verify', 'set']);
   assert.equal(change.api.state().forceSetPin, true);
+  assert.equal((await change.api.submitPin('5678')).ok, true);
+  assert.equal(change.api.currentPin(), '5678');
   change.windows[1].close();
   assert.equal(change.api.state().forceSetPin, false);
 });
@@ -254,13 +274,30 @@ test('secret phrase editor saves through the preload bridge', async () => {
   assert.equal(closed, true);
 });
 
+test('secret phrase changes are applied to the active Slack renderer immediately', async () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'sb_main.js'), 'utf8');
+  const start = main.indexOf('async function syncPhraseToSlack(phrase) {');
+  const end = main.indexOf('\nlet phraseBusy', start);
+  assert.ok(start >= 0 && end > start, 'phrase sync source exists');
+  const scripts = [];
+  const sandbox = {
+    S: { parent: { webContents: { isDestroyed: () => false, executeJavaScript: (script) => { scripts.push(script); return Promise.resolve(); } } } },
+    getLiveWebContents: (owner) => owner && owner.webContents,
+    log() {},
+  };
+  await vm.runInNewContext(`(async () => { ${main.slice(start, end)}; globalThis.syncPhrase = syncPhraseToSlack; })()`, sandbox);
+  await sandbox.syncPhrase('my "updated" phrase');
+  assert.deepEqual(scripts, ['window.__sbPhraseText = "my \\"updated\\" phrase";']);
+});
+
 test('PIN and secret phrase actions live in the toolbar menu, not Settings', () => {
   const toolbar = fs.readFileSync(path.join(__dirname, '..', 'sb_toolbar.html'), 'utf8');
   const settings = fs.readFileSync(path.join(__dirname, '..', 'sb_settings.html'), 'utf8');
   assert.match(toolbar, /id="m-pin"[^>]*>[\s\S]*?Set \/ change PIN/);
   assert.match(toolbar, /id="m-phrase"[^>]*>[\s\S]*?Change secret phrase/);
-  assert.match(toolbar, /getElementById\('m-pin'\)[\s\S]*?send\('sb-change-pin'\)/);
-  assert.match(toolbar, /getElementById\('m-phrase'\)[\s\S]*?send\('sb-change-phrase'\)/);
+  assert.match(toolbar, /runMenuAction\('sb-change-pin'/);
+  assert.match(toolbar, /runMenuAction\('sb-change-phrase'/);
+  assert.match(toolbar, /window\.sbInvoke/);
   assert.doesNotMatch(settings, /id="b-pin"|id="b-phrase"/);
   assert.doesNotMatch(settings, /b-upd|sb-update-check/);
   const updateHandler = toolbar.match(/getElementById\('m-upd'\)\.addEventListener\('click', \(\) => \{([\s\S]*?)\n  \}\);/);

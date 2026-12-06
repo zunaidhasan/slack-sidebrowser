@@ -1032,22 +1032,21 @@ function closeUnlock() {
   unlockWin = null;
 }
 
-// change the user's PIN: verify the old one first, then set a new one
-function changePin() {
+// Change the user's PIN only after verifying the current one.
+async function changePin() {
   if (unlockBusy) {
-    sendStatus('A PIN dialog is already open.', 'busy');
-    return;
+    return { ok: false, msg: 'A PIN dialog is already open.' };
   }
   if (!fs.existsSync(PIN_FILE)) {
     forceSetPin = true;
-    requestUnlock((ok) => {
+    const opened = await requestUnlock((ok) => {
       forceSetPin = false;
       if (ok) { log('pin set'); sendStatus('PIN set.', 'ok'); }
       else sendStatus('PIN setup cancelled or unavailable. Open your own DM and try again.', 'err');
     }, 'set');
-    return;
+    return opened ? { ok: true, msg: 'Choose a new PIN in the dialog.' } : { ok: false, msg: 'Could not open PIN setup. Open your own DM and try again.' };
   }
-  requestUnlock((ok) => {
+  const opened = await requestUnlock((ok) => {
     unlockBusy = false;
     if (!ok) {
       forceSetPin = false;
@@ -1065,6 +1064,7 @@ function changePin() {
       }, 'set');
     }, 250);
   }, 'verify');
+  return opened ? { ok: true, msg: 'Enter your current PIN in the dialog.' } : { ok: false, msg: 'Could not open PIN verification. Open your own DM and try again.' };
 }
 
 async function requestUnlock(onOk, modeOverride) {
@@ -1099,20 +1099,22 @@ async function requestUnlock(onOk, modeOverride) {
     });
     unlockResolve = finish;
     const w = unlockWin;
-    w.loadFile(path.join(MOD_DIR, 'sb_unlock.html'), { query: { mode: unlockMode } }).catch((err) => {
-      log('unlock page load error', String(err && err.message));
-      if (!w.isDestroyed()) w.close();
-    });
-    w.webContents.once('did-finish-load', () => { try { if (!w.isDestroyed()) { w.show(); w.focus(); } } catch (_) {} });
+    await w.loadFile(path.join(MOD_DIR, 'sb_unlock.html'), { query: { mode: unlockMode } });
+    if (w.isDestroyed()) return false;
+    w.show();
+    w.focus();
     log('unlock window opened mode=' + unlockMode);
     return true;
   } catch (err) {
     unlockBusy = false;
     log('unlock window error', String(err));
+    const failedWin = unlockWin;
+    unlockWin = null;
     const cb = unlockResolve;
     unlockResolve = null;
     if (cb) cb(false);
     else finish(false);
+    try { if (failedWin && !failedWin.isDestroyed()) failedWin.close(); } catch (_) {}
     return false;
   }
 }
@@ -1121,8 +1123,8 @@ try { globalThis.sbRequestUnlock = requestUnlock; } catch (_) {}
 // pending phrase-unlock pass (once PIN verified from phrase path)
 ipcMain.handle('sb-pin-submit', (_ev, pin) => {
   pin = String(pin || '').trim();
-  if (!pin) return { ok: false, msg: 'PIN likhen' };
-  if (pin.length < 4) return { ok: false, msg: 'minimum 4 character' };
+  if (!pin) return { ok: false, msg: 'PIN cannot be empty.' };
+  if (pin.length < 4) return { ok: false, msg: 'PIN must be at least 4 characters.' };
   const existing = pinRead();
   if (forceSetPin && unlockMode === 'set') {
     if (!pinWrite(pin)) return { ok: false, msg: 'Could not save PIN. Check the Sidebrowser data folder permissions.' };
@@ -1134,7 +1136,7 @@ ipcMain.handle('sb-pin-submit', (_ev, pin) => {
   if (existing && existing.hash && unlockMode === 'set') {
     // a pin already exists; entering it here unlocks
     if (pinStore.verify(PIN_FILE, pin).ok) { unlockSuccess(); return { ok: true }; }
-    return { ok: false, msg: 'bhul PIN' };
+    return { ok: false, msg: 'Wrong PIN.' };
   }
   if (existing && existing.hash) {
     if (pinStore.verify(PIN_FILE, pin).ok) {
@@ -1143,7 +1145,7 @@ ipcMain.handle('sb-pin-submit', (_ev, pin) => {
       return { ok: true };
     }
     log('pin wrong');
-    return { ok: false, msg: 'bhul PIN' };
+    return { ok: false, msg: 'Wrong PIN.' };
   }
   // no pin yet -> first use, set it
   if (!pinWrite(pin)) return { ok: false, msg: 'Could not save PIN. Check the Sidebrowser data folder permissions.' };
@@ -1151,11 +1153,12 @@ ipcMain.handle('sb-pin-submit', (_ev, pin) => {
   unlockSuccess();
   return { ok: true };
 });
+
 // ===================== SECRET PHRASE TRIGGER =====================
 // Type the phrase in the composer of your OWN DM -> unlock prompt -> browser.
 // Renderer keeps a capture-phase keydown listener: pressing Enter with the
 // phrase in the composer swallows the send, clears the composer and flags.
-// ---- secret phrase (default "enjoy you", changeable from settings) ----
+// ---- secret phrase (default "enjoy you", changeable from the toolbar menu) ----
 function getPhrase() {
   const st = getStore();
   const v = st ? st.getUI().phrase : null;
@@ -1193,6 +1196,16 @@ function phraseJS() {
   try{tx.innerHTML='';tx.dispatchEvent(new InputEvent('input',{bubbles:true}))}catch(e){}
   return '1';
 })()`;
+}
+
+async function syncPhraseToSlack(phrase) {
+  const wc = getLiveWebContents(S.parent);
+  if (!wc) return;
+  try {
+    await wc.executeJavaScript('window.__sbPhraseText = ' + JSON.stringify(phrase) + ';', true);
+  } catch (err) {
+    log('phrase runtime sync err', String(err && err.message));
+  }
 }
 
 let phraseBusy = false;
@@ -1595,11 +1608,16 @@ function bindIPC() {
     log('auto-lock', v);
   });
   ipcMain.handle('sb-autolock-get', () => { const v = Number(S.autolockMin); return isFinite(v) ? v : 30; });
-  // ---- change PIN (from settings panel)
-  ipcMain.on('sb-change-pin', () => { try { changePin(); } catch (e) { log('changePin err', String(e && e.message)); } });
-  // ---- change secret phrase (from settings panel) ----
+  // ---- PIN and secret phrase actions (from the toolbar menu)
+  ipcMain.handle('sb-change-pin', async () => {
+    try { return await changePin(); }
+    catch (err) {
+      log('changePin err', String(err && err.message));
+      return { ok: false, msg: 'Could not open the PIN dialog.' };
+    }
+  });
   ipcMain.handle('sb-phrase-get', () => getPhrase());
-  ipcMain.handle('sb-phrase-set', (_ev, phrase) => {
+  ipcMain.handle('sb-phrase-set', async (_ev, phrase) => {
     phrase = String(phrase || '').trim();
     if (phrase.length < 3) return { ok: false, msg: 'minimum 3 characters' };
     const st = getStore();
@@ -1609,41 +1627,40 @@ function bindIPC() {
       log('phrase save failed: settings could not be persisted');
       return { ok: false, msg: 'Could not save the phrase. Check the Sidebrowser data folder permissions.' };
     }
+    await syncPhraseToSlack(phrase);
     log('secret phrase changed');
     sendStatus('Secret phrase saved.', 'ok');
     return { ok: true };
   });
-  ipcMain.on('sb-change-phrase', () => {
+  ipcMain.handle('sb-change-phrase', async () => {
+    let w = null;
     try {
       if (unlockBusy) {
-        sendStatus('Finish or close the current PIN dialog first.', 'busy');
-        return;
+        return { ok: false, msg: 'Finish or close the current PIN dialog first.' };
       }
-      isSelfDMActive().then((ok) => {
-        if (!ok) {
-          log('phrase change aborted: not own DM');
-          sendStatus('Open your own DM before changing the secret phrase.', 'err');
-          return;
-        }
-        const w = new BrowserWindow({
-          width: 360, height: 200, frame: false, resizable: false,
-          alwaysOnTop: true, skipTaskbar: true, show: false,
-          parent: (S.parent && !S.parent.isDestroyed()) ? S.parent : undefined,
-          backgroundColor: '#1a1d21',
-          webPreferences: { preload: path.join(MOD_DIR, 'sb_preload.cjs'), contextIsolation: true, nodeIntegration: false },
-        });
-        w.setMenu(null);
-        w.loadFile(path.join(MOD_DIR, 'sb_phrase.html')).catch((err) => {
-          log('phrase window load err', String(err && err.message));
-          sendStatus('Could not open the phrase editor.', 'err');
-          if (!w.isDestroyed()) w.close();
-        });
-        w.webContents.once('did-finish-load', () => { try { if (!w.isDestroyed()) { w.show(); w.focus(); } } catch (_) {} });
-      }).catch((err) => {
-        log('phrase eligibility check err', String(err && err.message));
-        sendStatus('Could not check the current Slack conversation.', 'err');
+      if (!await isSelfDMActive()) {
+        log('phrase change aborted: not own DM');
+        return { ok: false, msg: 'Open your own DM before changing the secret phrase.' };
+      }
+      w = new BrowserWindow({
+        width: 360, height: 200, frame: false, resizable: false,
+        alwaysOnTop: true, skipTaskbar: true, show: false,
+        parent: (S.parent && !S.parent.isDestroyed()) ? S.parent : undefined,
+        backgroundColor: '#1a1d21',
+        webPreferences: { preload: path.join(MOD_DIR, 'sb_preload.cjs'), contextIsolation: true, nodeIntegration: false },
       });
-    } catch (e) { log('changePhrase err', String(e && e.message)); }
+      w.setMenu(null);
+      await w.loadFile(path.join(MOD_DIR, 'sb_phrase.html'));
+      if (w.isDestroyed()) return { ok: false, msg: 'Phrase editor closed before it opened.' };
+      w.show();
+      w.focus();
+      log('phrase editor opened');
+      return { ok: true, msg: 'Phrase editor opened.' };
+    } catch (err) {
+      log('changePhrase err', String(err && err.message));
+      try { if (w && !w.isDestroyed()) w.close(); } catch (_) {}
+      return { ok: false, msg: 'Could not open the phrase editor.' };
+    }
   });
   // ---- settings popup window (floats above everything; auto-closes on blur)
   ipcMain.on('sb-open-settings', () => { openSettingsWindow(); });

@@ -27,5 +27,6 @@ qualified v1.0 release.
 - Move PIN and secret phrase actions to the toolbar main menu and parent Settings
   to Slack to avoid orphaned utility windows.
 - Fix BrowserView status delivery and require confirmation before an update can restart Slack; keep update controls in the main menu.
+- Return menu-action errors to the toolbar, await dialog loading, and apply phrase changes to the active Slack renderer immediately.
 - Add modular profile/store, lock, tab-registry, update, search, and blocker
   modules with focused Node.js tests.

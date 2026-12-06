@@ -146,6 +146,10 @@
   const newtabBtn = document.getElementById('newtab');
   let lastInfo = null;   // latest sb-update payload, source of the current url/title
   function send(ch, v) { if (typeof window.sbSend === 'function') window.sbSend(ch, v); }
+  function invoke(ch, v) {
+    if (typeof window.sbInvoke !== 'function') return Promise.reject(new Error('Toolbar command bridge is unavailable.'));
+    return window.sbInvoke(ch, v);
+  }
   function go() { const v = input.value.trim(); if (v) send('sb-go', v); }
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
   function renderTabs(info) {
@@ -200,6 +204,16 @@
   if (typeof window.sbOnStatus === 'function') window.sbOnStatus((s) => setStatus(s && s.text, s && s.kind));
   // ---- 3-dot menu
   const menu = document.getElementById('menu');
+  function runMenuAction(channel, busyText) {
+    menu.classList.remove('open');
+    send('sb-menu', false);
+    setStatus(busyText, 'busy');
+    invoke(channel).then((result) => {
+      setStatus(result && result.msg || (result && result.ok ? 'Done.' : 'Action failed.'), result && result.ok ? 'ok' : 'err');
+    }).catch((err) => {
+      setStatus('Action failed: ' + String(err && err.message || err), 'err');
+    });
+  }
   document.getElementById('dots').addEventListener('click', (e) => {
     e.stopPropagation();
     const willOpen = !menu.classList.contains('open');
@@ -219,16 +233,10 @@
     send('sb-update-check');
   });
   document.getElementById('m-pin').addEventListener('click', () => {
-    menu.classList.remove('open');
-    send('sb-menu', false);
-    setStatus('opening PIN setup...', 'busy');
-    send('sb-change-pin');
+    runMenuAction('sb-change-pin', 'Opening PIN setup...');
   });
   document.getElementById('m-phrase').addEventListener('click', () => {
-    menu.classList.remove('open');
-    send('sb-menu', false);
-    setStatus('opening phrase editor...', 'busy');
-    send('sb-change-phrase');
+    runMenuAction('sb-change-phrase', 'Opening phrase editor...');
   });
   document.getElementById('m-dev').addEventListener('click', () => { menu.classList.remove('open'); send('sb-menu', false); send('sb-devtools'); });
   document.getElementById('m-pip').addEventListener('click', () => { menu.classList.remove('open'); send('sb-menu', false); send('sb-picture-in-picture'); });

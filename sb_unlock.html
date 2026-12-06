@@ -28,8 +28,8 @@ const title = document.getElementById('title');
 const hint = document.getElementById('hint');
 const pin = document.getElementById('pin');
 const err = document.getElementById('err');
-if (mode === 'set') { title.textContent = 'Set your PIN'; hint.textContent = 'First time: choose a PIN. It will be asked every time.'; }
-else { title.textContent = 'Enter PIN'; hint.textContent = 'Slack Browser unlocked only with your PIN.'; }
+if (mode === 'set') { title.textContent = 'Set your PIN'; hint.textContent = 'Choose a new PIN with at least 4 characters.'; }
+else { title.textContent = 'Enter your current PIN'; hint.textContent = 'Verify your current PIN to continue.'; }
 let busy = false;
 async function submit() {
   if (busy) return;
@@ -40,7 +40,7 @@ async function submit() {
     if (r && r.ok) return;                      // main closes the window
     err.textContent = (r && r.msg) || 'Wrong PIN';
     pin.value = ''; pin.focus();
-  } catch (e) { err.textContent = 'Error'; }
+  } catch (e) { err.textContent = 'Could not verify or save PIN: ' + String(e && e.message || e); }
   busy = false;
 }
 document.getElementById('go').addEventListener('click', submit);
